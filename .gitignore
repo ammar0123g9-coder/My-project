@@ -11,3 +11,4 @@ archive/
 .coverage
 coverage.xml
 htmlcov/
+test-results.xml

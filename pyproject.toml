@@ -1,0 +1,14 @@
+[tool.ruff]
+line-length = 100
+exclude = [".venv", "archive", "sample_data", "tmp_downloads"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "UP006", "UP035", "UP045"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --cov=. --cov-report=term-missing --cov-report=xml --junitxml=test-results.xml"
+markers = [
+    "integration: talks to a real (in-process) FTP server",
+]

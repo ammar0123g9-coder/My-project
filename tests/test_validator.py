@@ -1,82 +1,129 @@
-# meddata/validator.py
+"""TDD test suite for the discrete CSV validation rules (validator.py)."""
+
 import csv
-import re
-from typing import List, Tuple, Optional
+from pathlib import Path
 
-# Expected header exactly as specified in the brief
-EXPECTED_HEADER = ["batch_id", "timestamp"] + [f"reading{i}" for i in range(1, 11)]
-FILENAME_RE = re.compile(r"^MED_DATA_(\d{14})\.csv$")
+import pytest
 
-# Regex to validate numeric representation: digits with up to 3 decimal places
-NUM_RE = re.compile(r"^\d+(\.\d{1,3})?$")  # e.g., 9.875 or 0.005 or 3
+from generate_samples import (
+    HEAD,
+    create_duplicate_ids,
+    create_valid_file,
+    make_zero_byte,
+)
+from validator import check_name, process_file
 
-def check_filename_format(filename: str) -> Optional[str]:
-    """Return error message if filename invalid, otherwise None."""
-    if not FILENAME_RE.match(filename):
-        return f"Invalid filename format: {filename}"
-    return None
 
-def validate_csv_file(path: str) -> List[str]:
-    """
-    Run a sequence of discrete validation checks.
-    Returns a list of error messages (empty list if file is valid).
-    """
-    errors: List[str] = []
-    # zero-byte check
-    try:
-        with open(path, "rb") as fbin:
-            first = fbin.read(1)
-            if first == b"":
-                errors.append("Zero-byte file")
-                return errors
-    except FileNotFoundError:
-        return ["File not found"]
+def write_csv(path: Path, rows):
+    with path.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(rows)
+    return path
 
-    # open using csv reader and validate
-    try:
-        with open(path, newline="", encoding="utf-8") as f:
-            reader = csv.reader(f)
-            header = next(reader, None)
-            if header is None:
-                errors.append("Missing header row")
-                return errors
-            # enforce exact header names (misspelt headers are considered invalid per brief)
-            if header != EXPECTED_HEADER:
-                errors.append(f"Invalid header: {header}")
-                # We continue to attempt to parse but typically reject file
-                return errors
 
-            seen_batch_ids = set()
-            for lineno, row in enumerate(reader, start=2):
-                if len(row) != len(EXPECTED_HEADER):
-                    errors.append(f"Line {lineno}: wrong column count ({len(row)})")
-                    # continue checking other rows to capture all issues
-                    continue
+def good_row(batch_id="55"):
+    return [batch_id, "14:01:04"] + [f"{i / 10:.3f}" for i in range(1, 11)]
 
-                batch_id = row[0]
-                if batch_id in seen_batch_ids:
-                    errors.append(f"Duplicate batch_id {batch_id} found (line {lineno})")
-                else:
-                    seen_batch_ids.add(batch_id)
 
-                # Validate each reading (fields index 2..11)
-                for i in range(2, 12):
-                    raw = row[i].strip()
-                    # must be a float
-                    try:
-                        val = float(raw)
-                    except Exception:
-                        errors.append(f"Line {lineno} field {EXPECTED_HEADER[i]} not float: '{raw}'")
-                        continue
-                    # value must be < 10.0
-                    if val >= 10.0:
-                        errors.append(f"Line {lineno} field {EXPECTED_HEADER[i]} >= 10.0: {val}")
-                    # format must be up to 3 decimal places (string check)
-                    if not NUM_RE.match(raw):
-                        errors.append(f"Line {lineno} field {EXPECTED_HEADER[i]} not up to 3 decimal places: '{raw}'")
-    except csv.Error as e:
-        errors.append(f"CSV parse error: {e}")
-    except Exception as e:
-        errors.append(f"Unhandled error while validating: {e}")
+# --------------------------------------------------------------------------- #
+# Filename convention: MED_DATA_YYYYMMDDHHMMSS.csv
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "name",
+    ["MED_DATA_20230603140104.csv", "MED_DATA_20251031091834.csv"],
+)
+def test_check_name_accepts_valid_names(name):
+    assert check_name(name) is None
 
-    return errors
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "BADNAME_20230101.csv",
+        "MED_DATA_202306031401.csv",
+        "MED_DATA_20230603140104.txt",
+        "med_data.csv",
+    ],
+)
+def test_check_name_rejects_invalid_names(name):
+    assert check_name(name) is not None
+
+
+# --------------------------------------------------------------------------- #
+# File-level checks
+# --------------------------------------------------------------------------- #
+def test_missing_file(tmp_path):
+    issues = process_file(tmp_path / "MED_DATA_20230603140104.csv")
+    assert any("File not found" in i for i in issues)
+
+
+def test_zero_byte_file(tmp_path):
+    path = tmp_path / "MED_DATA_20230603140105.csv"
+    make_zero_byte(path)
+    assert process_file(path) == ["Zero-byte file"]
+
+
+def test_valid_file_has_no_issues(tmp_path):
+    path = tmp_path / "MED_DATA_20230603140104.csv"
+    create_valid_file(path)
+    assert process_file(path) == []
+
+
+# --------------------------------------------------------------------------- #
+# Header checks
+# --------------------------------------------------------------------------- #
+def test_missing_header_row(tmp_path):
+    path = tmp_path / "MED_DATA_20230603140104.csv"
+    path.write_text("", encoding="utf-8")
+    path.write_bytes(b"\n")
+    assert process_file(path) != []
+
+
+def test_misspelt_header_is_rejected(tmp_path):
+    header = ["batch"] + HEAD[1:]
+    path = write_csv(tmp_path / "MED_DATA_20230603140104.csv", [header, good_row()])
+    assert any("Invalid header" in i for i in process_file(path))
+
+
+# --------------------------------------------------------------------------- #
+# Row-level checks
+# --------------------------------------------------------------------------- #
+def test_missing_column_on_a_row(tmp_path):
+    path = write_csv(
+        tmp_path / "MED_DATA_20230603140104.csv", [HEAD, good_row()[:-1]]
+    )
+    assert any("wrong column count" in i for i in process_file(path))
+
+
+def test_duplicate_batch_id_in_one_file(tmp_path):
+    path = tmp_path / "MED_DATA_20230603140106.csv"
+    create_duplicate_ids(path)
+    assert any("duplicate batch_id" in i for i in process_file(path))
+
+
+def test_reading_of_ten_or_greater_is_invalid(tmp_path):
+    row = good_row()
+    row[2] = "10.000"
+    path = write_csv(tmp_path / "MED_DATA_20230603140104.csv", [HEAD, row])
+    assert any(">= 10.0" in i for i in process_file(path))
+
+
+def test_reading_with_more_than_three_decimals_is_invalid(tmp_path):
+    row = good_row()
+    row[5] = "1.23456"
+    path = write_csv(tmp_path / "MED_DATA_20230603140104.csv", [HEAD, row])
+    assert any("bad format" in i for i in process_file(path))
+
+
+def test_non_numeric_reading_is_invalid(tmp_path):
+    row = good_row()
+    row[3] = "abc"
+    path = write_csv(tmp_path / "MED_DATA_20230603140104.csv", [HEAD, row])
+    assert any("not a number" in i for i in process_file(path))
+
+
+def test_all_ten_readings_are_checked(tmp_path):
+    row = good_row()
+    for idx in range(2, 12):
+        row[idx] = "99.0"
+    path = write_csv(tmp_path / "MED_DATA_20230603140104.csv", [HEAD, row])
+    assert len([i for i in process_file(path) if ">= 10.0" in i]) == 10

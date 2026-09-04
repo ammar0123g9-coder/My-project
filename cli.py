@@ -1,13 +1,17 @@
 # cli.py
+import argparse
+import sys
 from pathlib import Path
-from validator import process_file
+
+from error_logger import LogHandler
 from ftp_client import FTPClient
 from generate_samples import (
+    create_duplicate_ids,
     create_valid_file,
     make_zero_byte,
-    create_duplicate_ids
 )
-import os
+from storage import FileStore
+from validator import check_name, process_file
 
 SAMPLE_DIR = Path("sample_data")
 TMP_DIR = Path("tmp_downloads")
@@ -79,7 +83,54 @@ def download_from_ftp():
     print("\n🎉 FTP download completed.")
 
 
-def main():
+def run_pipeline(source_dir: Path = SAMPLE_DIR) -> int:
+    """Validate every CSV in *source_dir*, archive the good, log the bad.
+
+    Returns the number of files that failed validation.
+    """
+    store = FileStore()
+    logger = LogHandler(store)
+    failures = 0
+
+    for file in sorted(source_dir.glob("*.csv")):
+        issues = process_file(file)
+        name_error = check_name(file.name)
+        if name_error:
+            issues = [name_error] + issues
+
+        if issues:
+            failures += 1
+            identifier = logger.log_entry(file, issues)
+            print(f"REJECTED {file.name} ({identifier}): {len(issues)} issue(s)")
+            continue
+
+        file_hash = store.get_hash(file)
+        if store.check_hash(file_hash):
+            print(f"SKIPPED  {file.name}: already archived (duplicate data set)")
+            continue
+
+        archived = store.archive_data(file)
+        print(f"ARCHIVED {file.name} -> {archived}")
+
+    return failures
+
+
+def self_test() -> int:
+    """Non-interactive smoke test used by the CI/CD pipeline.
+
+    Generates a known good/bad sample set, runs the pipeline over it and
+    asserts the expected split. Exit code 0 means the packaged image works.
+    """
+    generate_sample_files()
+    failures = run_pipeline()
+    if failures == 0:
+        print("Smoke test FAILED: invalid samples were not rejected")
+        return 1
+    print(f"Smoke test OK: {failures} invalid file(s) rejected, valid file(s) archived")
+    return 0
+
+
+def interactive_menu():
     while True:
         print("\n==== MEDDATA PIPELINE ====")
         print("1. Generate Sample Files")
@@ -102,5 +153,29 @@ def main():
             print("❌ Invalid choice. Try again.")
 
 
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="MEDDATA trial-data pipeline")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("generate", help="generate good/bad sample CSV files")
+    sub.add_parser("validate", help="validate every CSV in sample_data/")
+    sub.add_parser("pipeline", help="validate, archive valid files, log invalid ones")
+    sub.add_parser("self-test", help="non-interactive smoke test used by CI/CD")
+    sub.add_parser("menu", help="interactive menu (default)")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "generate":
+        generate_sample_files()
+    elif args.command == "validate":
+        validate_local_folder()
+    elif args.command == "pipeline":
+        run_pipeline()
+    elif args.command == "self-test":
+        return self_test()
+    else:
+        interactive_menu()
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

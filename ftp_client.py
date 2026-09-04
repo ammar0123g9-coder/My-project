@@ -1,24 +1,17 @@
 # meddata/ftp_client.py
 import ftplib
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import List
 
 MED_RE = re.compile(r"^MED_DATA_\d{14}\.csv$")
 
 class FTPClient:
     def __init__(self, host: str, user: str, passwd: str, port: int = 21, remote_dir: str = "/"):
-        self.host = host          # NOT hardcoded
+        self.host = host
         self.user = user
         self.passwd = passwd
-        self.port = port          # must be int, not "21"
-        self.remote_dir = remote_dir
-        self.ftp = None
-
-        self.host = host              # FIXED
-        self.user = user
-        self.passwd = passwd
-        self.port = port              # FIXED (int)
+        self.port = port
         self.remote_dir = remote_dir
         self.ftp = None
 
@@ -50,10 +43,3 @@ class FTPClient:
                 self.ftp.quit()
             except Exception:
                 self.ftp.close()
-ftp = FTPClient(
-    host="localhost",
-    user="Ammar",
-    passwd="ftp123",
-    port=21,
-    remote_dir="/"
-)

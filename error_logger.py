@@ -1,6 +1,9 @@
 import threading
+from pathlib import Path
+from typing import List, Optional
+
 import requests
-from typing import Optional
+
 
 class LogHandler:
     _instance = None
@@ -14,8 +17,8 @@ class LogHandler:
                 cls._instance.store = store
             return cls._instance
 
-    def log_entry(self, file_path, issues, use_api: bool = False) -> str:
-        identifier = None
+    def log_entry(self, file_path: Path, issues: List[str], use_api: bool = False) -> str:
+        identifier: Optional[str] = None
         if use_api:
             try:
                 response = requests.get(self.ENDPOINT, timeout=5)
@@ -25,5 +28,5 @@ class LogHandler:
                         identifier = data[0]
             except Exception:
                 identifier = None
-        log_file = self.store.save_error(file_path, issues, identifier)
+        self.store.record_error(file_path, issues, identifier)
         return identifier or f"LOCAL-{file_path.name}"
