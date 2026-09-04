@@ -113,7 +113,6 @@ def process_file(file_path: Path) -> List[str]:
                     continue  # skip further checks on this malformed row
 
                 batch_id = row[0].strip()
-                timestamp = row[1].strip()
 
                 # duplicate batch_id
                 if batch_id in seen_batch_ids:

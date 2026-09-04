@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from random import uniform, randint
+from random import randint, uniform
 from typing import List
 
 # --------------------------------------------------------------------------- #

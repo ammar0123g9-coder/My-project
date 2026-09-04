@@ -1,0 +1,27 @@
+services:
+  # Deployed application. `docker compose up` runs the packaged pipeline
+  # end-to-end (generate samples -> validate -> archive/log) and exits 0.
+  app:
+    build: .
+    image: ${APP_IMAGE:-meddata:local}
+    command: ["cli.py", "self-test"]
+    volumes:
+      - meddata-archive:/app/archive
+
+  # Optional local FTP server for manual testing:
+  #   docker compose --profile ftp up ftp
+  #   FTP_HOST=ftp FTP_USER=trials FTP_PASSWORD=trials docker compose run app cli.py fetch
+  ftp:
+    profiles: ["ftp"]
+    image: delfer/alpine-ftp-server:latest
+    environment:
+      USERS: "trials|trials|/ftp/trials"
+      ADDRESS: localhost
+    ports:
+      - "21:21"
+      - "21000-21010:21000-21010"
+    volumes:
+      - ./sample_data:/ftp/trials
+
+volumes:
+  meddata-archive:
