@@ -10,7 +10,9 @@ RUN pip install --no-cache-dir -r requirement.txt
 
 COPY . .
 
-RUN useradd --create-home appuser && chown -R appuser /app
+RUN useradd --create-home appuser \
+    && mkdir -p /app/archive /app/tmp_downloads \
+    && chown -R appuser /app
 USER appuser
 
 ENTRYPOINT ["python"]

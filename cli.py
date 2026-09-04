@@ -1,5 +1,6 @@
 # cli.py
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -83,6 +84,29 @@ def download_from_ftp():
     print("\n🎉 FTP download completed.")
 
 
+def fetch_from_ftp_env() -> int:
+    """Non-interactive FTP fetch + pipeline run, configured from the environment.
+
+    Used by docker compose / scheduled runs where nobody can type credentials.
+    """
+    ftp = FTPClient(
+        host=os.environ.get("FTP_HOST", "localhost"),
+        user=os.environ.get("FTP_USER", "anonymous"),
+        passwd=os.environ.get("FTP_PASSWORD", ""),
+        port=int(os.environ.get("FTP_PORT", "21")),
+        remote_dir=os.environ.get("FTP_DIR", "/"),
+    )
+    ftp.connect()
+    try:
+        for name in ftp.list_med_files():
+            print(f"DOWNLOAD {name}")
+            ftp.download_file(name, TMP_DIR)
+    finally:
+        ftp.close()
+
+    return run_pipeline(TMP_DIR)
+
+
 def run_pipeline(source_dir: Path = SAMPLE_DIR) -> int:
     """Validate every CSV in *source_dir*, archive the good, log the bad.
 
@@ -159,6 +183,7 @@ def main(argv=None) -> int:
     sub.add_parser("generate", help="generate good/bad sample CSV files")
     sub.add_parser("validate", help="validate every CSV in sample_data/")
     sub.add_parser("pipeline", help="validate, archive valid files, log invalid ones")
+    sub.add_parser("fetch", help="download from the FTP server configured via FTP_* env vars")
     sub.add_parser("self-test", help="non-interactive smoke test used by CI/CD")
     sub.add_parser("menu", help="interactive menu (default)")
 
@@ -170,6 +195,8 @@ def main(argv=None) -> int:
         validate_local_folder()
     elif args.command == "pipeline":
         run_pipeline()
+    elif args.command == "fetch":
+        fetch_from_ftp_env()
     elif args.command == "self-test":
         return self_test()
     else:
