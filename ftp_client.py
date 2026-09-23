@@ -1,18 +1,24 @@
 # meddata/ftp_client.py
 import ftplib
 from pathlib import Path
-import tempfile
 import re
 from typing import List
 
 MED_RE = re.compile(r"^MED_DATA_\d{14}\.csv$")
 
 class FTPClient:
-    def __init__(self, host: str, user: str = "", passwd: str = "", port: int = 21, remote_dir: str = "/"):
-        self.host = host
+    def __init__(self, host: str, user: str, passwd: str, port: int = 21, remote_dir: str = "/"):
+        self.host = host          # NOT hardcoded
         self.user = user
         self.passwd = passwd
-        self.port = port
+        self.port = port          # must be int, not "21"
+        self.remote_dir = remote_dir
+        self.ftp = None
+
+        self.host = host              # FIXED
+        self.user = user
+        self.passwd = passwd
+        self.port = port              # FIXED (int)
         self.remote_dir = remote_dir
         self.ftp = None
 
@@ -24,7 +30,6 @@ class FTPClient:
             self.ftp.cwd(self.remote_dir)
 
     def list_med_files(self) -> List[str]:
-        """Return list of filenames matching MED_DATA_* on the remote folder"""
         names = self.ftp.nlst()
         return [n for n in names if MED_RE.match(n)]
 
@@ -35,16 +40,20 @@ class FTPClient:
             self.ftp.retrbinary(f"RETR {remote_filename}", f.write)
         return local_path
 
+    def upload_file(self, local_path: Path):
+        with local_path.open("rb") as f:
+            self.ftp.storbinary(f"STOR {local_path.name}", f)
+
     def close(self):
         if self.ftp:
             try:
                 self.ftp.quit()
             except Exception:
                 self.ftp.close()
-
-# Usage flow (from CLI):
-# ftp = FTPClient(host, user, passwd, remote_dir)
-# ftp.connect()
-# files = ftp.list_med_files()
-# for fn in files: ftp.download_file(fn, Path("tmp"))
-# ftp.close()
+ftp = FTPClient(
+    host="localhost",
+    user="Ammar",
+    passwd="ftp123",
+    port=21,
+    remote_dir="/"
+)
